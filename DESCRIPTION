@@ -1,7 +1,7 @@
 Package: DDD
 Type: Package
 Title: Diversity-Dependent Diversification
-Version: 5.2.6
+Version: 5.3.0
 Depends: R (>= 3.5.0)
 Imports:
   ape,
@@ -70,4 +70,4 @@ Description:
 VignetteBuilder: knitr
 Config/testthat/edition: 3
 URL: https://rsetienne.github.io/DDD/
-Config/roxygen2/version: 8.1.0
+Config/roxygen2/version: 8.1.2
