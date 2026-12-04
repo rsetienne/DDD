@@ -712,6 +712,44 @@ simplex = function(fun, trparsopt, optimpars, ...)
 #' The packages underlying the last three methods need to be installed separately.
 #' The user will get a message if they try to use the method without having
 #' installed the corresponding package.
+#' All methods except 'simplex' minimize the negative of \code{fun}; values of
+#' \code{fun} that are NaN or NA are treated as a likelihood of zero. Some
+#' methods need special treatment:
+#' \itemize{
+#'   \item 'optim::BFGS', 'optim::CG' and 'optim::L-BFGS-B' use
+#'   finite-difference gradients, which fail when a step lands on parameter
+#'   values with a likelihood of zero. Such values are replaced by a large
+#'   finite penalty for these methods.
+#'   \item 'optim::L-BFGS-B' and 'optim::Brent' search within bounds on the
+#'   transformed scale: [0, 1] for parameters with a non-negative initial
+#'   value and [-1, 1] for parameters with a negative initial value. The same
+#'   bounds are used by 'DEoptim', 'pso' and 'cmaes'.
+#'   \item 'optim::Brent' can only be used for a single parameter; it uses the
+#'   third tolerance in \code{optimpars} as the tolerance in the parameter.
+#'   \item 'pso' stops when the best value has not improved by more than the
+#'   relative tolerance in the function value (plus the absolute tolerance)
+#'   during 100 iterations, or when the maximum number of iterations is
+#'   reached (convergence code 1).
+#' }
+#' Alternatively, \code{optimmethod} can be a list with settings for
+#' multi-start optimization from starting points chosen by Latin hypercube
+#' sampling, which is then carried out by \code{\link{optimizer_lhs}}. The
+#' list must contain the ranges of the parameters as elements \code{lower}
+#' and \code{upper} (on the original, untransformed scale), given either for
+#' the parameters that are optimized (in the order of \code{trparsopt}) or
+#' for all parameters of the model; in the latter case the optimized ones are
+#' selected with \code{idparsopt}, an argument of all likelihood functions in
+#' this package. The list can contain any other argument of
+#' \code{optimizer_lhs}, such as \code{strategy}, \code{num_samples},
+#' \code{num_best}, \code{num_agree}, \code{min_dist} and
+#' \code{sampling_scale}. Its element \code{optimmethod} (default
+#' 'simplex') is the method used from each starting point. The initial guess
+#' \code{trparsopt} is added as a candidate starting point, unless the list
+#' contains \code{trparsopt = NULL}. As all maximum likelihood functions in
+#' this package use \code{optimizer}, they can all be used in this way, e.g.
+#' \code{dd_ML(brts, optimmethod = list(lower = c(0.1, 0, 10),
+#' upper = c(2, 1, 1000), strategy = 'agree',
+#' sampling_scale = c('transformed', 'transformed', 'log')))}.
 #' @param optimpars Parameters of the optimization: 1) relative tolerance in
 #' function arguments, 2) relative tolerance in function value, 3) absolute 
 #' tolerance in function arguments as well as the function value, 4) 
@@ -746,6 +784,16 @@ optimizer <- function(
     jitter = 0,
     ...)
 {
+  if(is.list(optimmethod))
+  {
+    return(optimizer_lhs_dispatch(settings = optimmethod,
+                                  fun = fun,
+                                  trparsopt = trparsopt,
+                                  optimpars = optimpars,
+                                  num_cycles = num_cycles,
+                                  jitter = jitter,
+                                  ...))
+  }
   if(num_cycles == Inf)
   {
     max_cycles <- 10
@@ -758,6 +806,19 @@ optimizer <- function(
     max_cycles <- 1 # cycles are of no use in global optimization
   }
   if(length(optimpars) > 4) verbose <- optimpars[5] else verbose <- 1
+  # The routines of other packages minimize; they get the negative of fun.
+  # NaN and NA (numerical problems) are treated like a likelihood of zero.
+  negfun <- function(trparsopt, fun, ...)
+  {
+    val <- -fun(trparsopt = trparsopt, ...)
+    if(length(val) != 1 || is.na(val)) val <- Inf
+    return(val)
+  }
+  # Bounds on the transformed scale for the methods that need them: [0, 1] for
+  # parameters that start at a non-negative value, [-1, 1] for parameters that
+  # start at a negative value
+  bound_lower <- ifelse(trparsopt < 0, -1, 0)
+  bound_upper <- rep(1, length(trparsopt))
   cy <- 1
   fvalue <- rep(-Inf,max_cycles)
   out <- NULL
@@ -789,13 +850,9 @@ optimizer <- function(
     {
       if(!requireNamespace('DEoptim', quietly = TRUE))
         stop('The package DEoptim is not installed. Please install first')
-      minfun2 <- function(trparsopt, fun, ...)
-      {           
-        return(-fun(trparsopt = trparsopt, ...))
-      }
-      outnew <- suppressWarnings(DEoptim::DEoptim(fn = minfun2,
-                                                  lower = rep(0, length(trparsopt)),
-                                                  upper = rep(1, length(trparsopt)),
+      outnew <- suppressWarnings(DEoptim::DEoptim(fn = negfun,
+                                                  lower = bound_lower,
+                                                  upper = bound_upper,
                                                   control = list(reltol = optimpars[2],
                                                                  strategy = 2,
                                                                  steptol = 100,
@@ -808,39 +865,104 @@ optimizer <- function(
       outnew <- list(par = outnew$bestmem, fvalues = -outnew$bestval, conv = 0)
     } else if(substr(optimmethod,1,7) == 'optim::')
     {
-      minfun3 <- function(trparsopt, fun, ...)
-      {           
-        return(-fun(trparsopt = trparsopt, ...))
+      method <- substr(optimmethod,8,nchar(optimmethod))
+      # abstol of optim is a target value of the objective function, which has
+      # no meaning for a likelihood, so it is not passed on
+      control <- list(reltol = optimpars[2],
+                      maxit = optimpars[4],
+                      trace = optimpars[5])
+      lower <- -Inf
+      upper <- Inf
+      minfun3 <- negfun
+      if(method %in% c('BFGS', 'CG', 'L-BFGS-B'))
+      {
+        # These methods use finite-difference gradients, which fail when a
+        # step lands on a parameter value with a likelihood of zero; such
+        # values get a large finite penalty instead
+        f0 <- negfun(trparsopt = trparsopt, fun = fun, ...)
+        penalty <- 1E10 * max(1, abs(f0[is.finite(f0)]))
+        minfun3 <- function(trparsopt, fun, ...)
+        {
+          val <- negfun(trparsopt = trparsopt, fun = fun, ...)
+          if(!is.finite(val)) val <- penalty
+          return(val)
+        }
+      }
+      if(method %in% c('L-BFGS-B', 'Brent'))
+      {
+        lower <- bound_lower
+        upper <- bound_upper
+      }
+      if(method == 'Brent')
+      {
+        if(length(trparsopt) != 1)
+        {
+          stop("optim::Brent can only be used to optimize a single parameter.")
+        }
+        # Brent uses reltol as the absolute tolerance in the parameter
+        control$reltol <- optimpars[3]
       }
       outnew <- suppressWarnings(stats::optim(par = trparsopt,
                                               fn = minfun3,
-                                              method = substr(optimmethod,8,nchar(optimmethod)),
-                                              control = list(reltol = optimpars[2],
-                                                             abstol = optimpars[3],
-                                                             maxit = optimpars[4],
-                                                             trace = optimpars[5]),
+                                              method = method,
+                                              lower = lower,
+                                              upper = upper,
+                                              control = control,
                                               fun = fun,
                                               ...))
       outnew <- list(par = outnew$par, fvalues = -outnew$value, conv = outnew$convergence)
     } else if(optimmethod == 'pso') {
       if(!requireNamespace('pso', quietly = TRUE))
         stop('The package pso is not installed. Please install first')
-      minfun4 <- function(trparsopt, fun, ...)
-      {           
-        return(-fun(trparsopt = trparsopt, ...))
+      # psoptim has no stopping rule based on a tolerance (its maxit.stagnate
+      # only counts iterations in which the best value does not change at all,
+      # and its swarm keeps moving), so the objective function keeps track of
+      # the best value and stops the search, like DEoptim, when the best value
+      # has not improved by more than tol[2] (relatively) plus tol[3]
+      # (absolutely) for 100 iterations
+      swarm_size <- floor(10 + 2 * sqrt(length(trparsopt))) # psoptim's default
+      tracker <- new.env()
+      tracker$best <- Inf
+      tracker$par <- trparsopt
+      tracker$evals <- 0
+      tracker$last_improvement <- 0
+      negfun_tracked <- function(trparsopt, fun, ...)
+      {
+        val <- negfun(trparsopt = trparsopt, fun = fun, ...)
+        tracker$evals <- tracker$evals + 1
+        if(val < tracker$best)
+        {
+          if(!is.finite(tracker$best) ||
+             tracker$best - val > optimpars[2] * abs(val) + optimpars[3])
+          {
+            tracker$last_improvement <- tracker$evals
+          }
+          tracker$best <- val
+          tracker$par <- trparsopt
+        }
+        if(tracker$evals - tracker$last_improvement > 100 * swarm_size)
+        {
+          stop(structure(class = c('pso_converged', 'error', 'condition'),
+                         list(message = 'pso converged', call = NULL)))
+        }
+        return(val)
       }
-      outnew <- suppressWarnings(pso::psoptim(par = trparsopt,
-                                              fn = minfun4,
-                                              lower = 0,
-                                              upper = 1,
-                                              control = list(reltol = optimpars[2],
-                                                             abstol = optimpars[3],
-                                                             maxit = optimpars[4],
-                                                             trace = optimpars[5],
-                                                             report = 1),
-                                              fun = fun,
-                                              ...))
-      outnew <- list(par = outnew$par, fvalues = -outnew$value, conv = outnew$convergence)
+      conv <- tryCatch({
+        suppressWarnings(pso::psoptim(par = trparsopt,
+                                      fn = negfun_tracked,
+                                      lower = bound_lower,
+                                      upper = bound_upper,
+                                      control = list(maxit = optimpars[4],
+                                                     s = swarm_size,
+                                                     trace = optimpars[5],
+                                                     REPORT = 1),
+                                      fun = fun,
+                                      ...))
+        1 # maxiter was reached
+      }, pso_converged = function(cond) 0)
+      outnew <- list(par = tracker$par,
+                     fvalues = -tracker$best,
+                     conv = conv)
     } else if(optimmethod == 'cmaes') {
       if(!requireNamespace('cmaesr', quietly = TRUE))
         stop('The package cmaesr is not installed. Please install first')
@@ -850,7 +972,7 @@ optimizer <- function(
         stop('The package ParamHelpers is not installed. Please install first')
       n_params <- length(trparsopt)
       param_set <- ParamHelpers::makeParamSet(
-       ParamHelpers::makeNumericVectorParam("x", len = n_params, lower = rep(0,n_params), upper = rep(1E+10,n_params))
+       ParamHelpers::makeNumericVectorParam("x", len = n_params, lower = bound_lower, upper = bound_upper)
       )
       minfun5 <- smoof::makeSingleObjectiveFunction(
         name = "Universal CMA-ES Wrapper",

@@ -91,10 +91,10 @@
 #' in the phylogeny. One can specify the sum of the missing species in main
 #' clade and subclade or a vector c(missnumspec_M,missnumspec_S) with missing
 #' species in main clade and subclade respectively.
-#' @param methode The method used to solve the master equation, default is
-#' 'analytical' which uses matrix exponentiation; alternatively numerical ODE
-#' solvers can be used, such as 'odeint::runge_kutta_cash_karp54'. These were used in the
-#' package before version 3.1.
+#' @param methode The method used to solve the master equation: one of the
+#' solvers of the odeint library, e.g. 'odeint::runge_kutta_cash_karp54' (the
+#' default), 'analytical' for matrix exponentiation, or any of the solvers of
+#' the deSolve package, e.g. 'ode45' or 'lsoda' (slower).
 #' @return The loglikelihood
 #' @author Rampal S. Etienne & Bart Haegeman
 #' @seealso \code{\link{dd_MS_ML}}, \code{\link{dd_loglik}},
@@ -240,6 +240,7 @@ if(min(pars1[1:5]) < 0 | tinn <= min(brtsM) | tinn > maxbrtsS)
                { 
                    x = -K
                    lavec = pmax(matrix(0,lx + 2,lx + 2),(nxt2 + n0)^x)
+                   lavec[!is.finite(lavec)] = 0 # no species: the rate is irrelevant
                    muvec = matrix(1,lx + 2,lx + 2)                   
                }    
                laMvec = laM * lavec
@@ -259,10 +260,13 @@ if(min(pars1[1:5]) < 0 | tinn <= min(brtsM) | tinn > maxbrtsS)
                } else {
                  if (startsWith(methode, "odeint::")) {
                    dim(probs) = c(lx,lx)
-                   probs = dd_logliknorm2_odeint(probs, c(t1, t2), mm, reltol, abstol, methode)
+                   probs = dd_logliknorm2_odeint(probs, c(t1, t2), mm, abstol, reltol, methode)
                  }
                  else {
-                   stop("F95 is gone")
+                   # any of the solvers of deSolve::ode, e.g. 'ode45' or 'lsoda'
+                   dim(probs) = c(lx*lx,1)
+                   y = deSolve::ode(probs,c(t1,t2),dd_logliknorm_rhs2,mm,rtol = reltol,atol = abstol,method = methode)
+                   probs = y[2,2:(lx * lx + 1)]
                  }
                }
                dim(probs) = c(lx,lx)

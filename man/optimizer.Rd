@@ -28,7 +28,45 @@ subplex, as cmaes is supposedly good at finding the global peak and subplex
 at fine-tuning.
 The packages underlying the last three methods need to be installed separately.
 The user will get a message if they try to use the method without having
-installed the corresponding package.}
+installed the corresponding package.
+All methods except 'simplex' minimize the negative of \code{fun}; values of
+\code{fun} that are NaN or NA are treated as a likelihood of zero. Some
+methods need special treatment:
+\itemize{
+  \item 'optim::BFGS', 'optim::CG' and 'optim::L-BFGS-B' use
+  finite-difference gradients, which fail when a step lands on parameter
+  values with a likelihood of zero. Such values are replaced by a large
+  finite penalty for these methods.
+  \item 'optim::L-BFGS-B' and 'optim::Brent' search within bounds on the
+  transformed scale: [0, 1] for parameters with a non-negative initial
+  value and [-1, 1] for parameters with a negative initial value. The same
+  bounds are used by 'DEoptim', 'pso' and 'cmaes'.
+  \item 'optim::Brent' can only be used for a single parameter; it uses the
+  third tolerance in \code{optimpars} as the tolerance in the parameter.
+  \item 'pso' stops when the best value has not improved by more than the
+  relative tolerance in the function value (plus the absolute tolerance)
+  during 100 iterations, or when the maximum number of iterations is
+  reached (convergence code 1).
+}
+Alternatively, \code{optimmethod} can be a list with settings for
+multi-start optimization from starting points chosen by Latin hypercube
+sampling, which is then carried out by \code{\link{optimizer_lhs}}. The
+list must contain the ranges of the parameters as elements \code{lower}
+and \code{upper} (on the original, untransformed scale), given either for
+the parameters that are optimized (in the order of \code{trparsopt}) or
+for all parameters of the model; in the latter case the optimized ones are
+selected with \code{idparsopt}, an argument of all likelihood functions in
+this package. The list can contain any other argument of
+\code{optimizer_lhs}, such as \code{strategy}, \code{num_samples},
+\code{num_best}, \code{num_agree}, \code{min_dist} and
+\code{sampling_scale}. Its element \code{optimmethod} (default
+'simplex') is the method used from each starting point. The initial guess
+\code{trparsopt} is added as a candidate starting point, unless the list
+contains \code{trparsopt = NULL}. As all maximum likelihood functions in
+this package use \code{optimizer}, they can all be used in this way, e.g.
+\code{dd_ML(brts, optimmethod = list(lower = c(0.1, 0, 10),
+upper = c(2, 1, 1000), strategy = 'agree',
+sampling_scale = c('transformed', 'transformed', 'log')))}.}
 
 \item{optimpars}{Parameters of the optimization: 1) relative tolerance in
 function arguments, 2) relative tolerance in function value, 3) absolute 

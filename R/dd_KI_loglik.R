@@ -387,7 +387,7 @@ dd_KI_logliknorm <- function(brts_k_list,
       m5 = muvec[2:(lx+1),3:(lx+2)] * nx2[2:(lx+1),3:(lx+2)]
       m6 = ma * nx2[2:(lx+1),2:(lx+1)]
       if (startsWith(methode, "odeint::")) {
-        probs = dd_logliknorm2_odeint(probs, c(tcrown,tinn), list(m1,m2,m3,m4,m5,m6), reltol, abstol, methode)
+        probs = dd_logliknorm2_odeint(probs, c(tcrown,tinn), list(m1,m2,m3,m4,m5,m6), abstol, reltol, methode)
       }
       else {
         dim(probs) = c(lx*lx,1)
@@ -410,7 +410,7 @@ dd_KI_logliknorm <- function(brts_k_list,
     if(methode != 'analytical')
     {
       if (startsWith(methode, "odeint::")) {
-        probs = dd_logliknorm2_odeint(probs, c(tinn, tpres), list(m1,m2,m3,m4,m5,m6), reltol, abstol, 'odeint::runge_kutta_fehlberg78')
+        probs = dd_logliknorm2_odeint(probs, c(tinn, tpres), list(m1,m2,m3,m4,m5,m6), abstol, reltol, 'odeint::runge_kutta_fehlberg78')
       }
       else {
         dim(probs) = c(lx*lx,1)

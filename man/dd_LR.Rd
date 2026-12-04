@@ -100,7 +100,10 @@ does not converge}
 
 \item{optimmethod}{Method used in optimization of the likelihood. Current
 default is 'simplex'. Alternative is 'subplex' (default of previous
-versions)}
+versions)
+It can also be a list with settings for multi-start optimization from
+starting points chosen by Latin hypercube sampling; see
+\code{\link{optimizer}} and \code{\link{optimizer_lhs}}.}
 
 \item{methode}{The method used to solve the master equation, default is
 'analytical' which uses matrix exponentiation; alternatively numerical ODE

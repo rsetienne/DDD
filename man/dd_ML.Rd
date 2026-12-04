@@ -66,7 +66,7 @@ S/K' * (1 - S/K') where S is species richness\cr
 \code{ddmodel == 2} : exponential dependence in speciation rate with parameter
 K (= diversity where speciation = extinction)\cr
 \code{ddmodel == 2.1} : variant of exponential dependence in speciation rate
-with offset at infinity\cr
+with offset at infinity; optimized as \code{ddmodel == 2.3} (see Details)\cr
 \code{ddmodel == 2.2} : 1/n dependence in speciation rate\cr 
 \code{ddmodel == 2.3} : exponential dependence in speciation rate with parameter x (=
 exponent)\cr
@@ -119,7 +119,10 @@ does not converge}
 
 \item{optimmethod}{Method used in optimization of the likelihood. Current
 default is 'simplex'. Alternative is 'subplex' (default of previous
-versions)}
+versions)
+It can also be a list with settings for multi-start optimization from
+starting points chosen by Latin hypercube sampling; see
+\code{\link{optimizer}} and \code{\link{optimizer_lhs}}.}
 
 \item{num_cycles}{the number of cycles of opimization. If set at Inf, it will
 do as many cycles as needed to meet the tolerance set for the target function.}
@@ -162,6 +165,29 @@ loglikelihood. The computed loglikelihood contains the factor q! m! / (q +
 m)! where q is the number of species in the phylogeny and m is the number of
 missing species, as explained in the supplementary material to Etienne et
 al. 2012.
+
+\code{ddmodel = 2.1} is optimized as \code{ddmodel = 2.3}: the two models
+have the same speciation rate \eqn{\lambda_0 N^{-x}}, where
+\eqn{x = \log(\lambda_0/\mu_0)/\log(K)} in \code{ddmodel = 2.1} and
+\eqn{x} is a parameter in \code{ddmodel = 2.3}. The maximum likelihood of
+\code{ddmodel = 2.1} is often found in the limit of \eqn{\mu_0 \to 0} and
+\eqn{K \to \infty}, along a ridge in its parameters on which the simplex
+method converges very slowly or not at all, whereas the same maximum is a
+regular one in the parameters of \code{ddmodel = 2.3}. \code{dd_ML}
+therefore optimizes \eqn{x} in place of \eqn{K} and returns
+\eqn{K = (\lambda_0/\mu_0)^{1/x}} (\code{Inf} when \eqn{\mu_0 = 0} or
+\eqn{x = 0}); the estimate of \eqn{x} is shown in the printed output. A
+very large \eqn{K} together with a very small \eqn{\mu_0} means that the
+maximum is at \eqn{\mu_0 = 0}; \eqn{K} is then not set to \code{Inf}, as
+for other models, because the two together still determine \eqn{x}. The
+initial value of \eqn{K} is converted into an initial value
+of \eqn{x} and, with Latin hypercube sampling (see \code{optimmethod}), the
+range of \eqn{K} into the range of \eqn{x} that contains \eqn{x} for all
+combinations of \eqn{\lambda_0}, \eqn{\mu_0} and \eqn{K} within the
+ranges; starting points saved with \code{starts_file} are converted back to
+\eqn{K}. This is done only when \eqn{K} is optimized and its initial value
+is larger than 1 (so that \eqn{x > 0}), with \eqn{\lambda_0 > \mu_0 > 0};
+otherwise \code{ddmodel = 2.1} is optimized directly.
 }
 \examples{
 

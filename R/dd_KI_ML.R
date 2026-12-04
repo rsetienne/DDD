@@ -80,6 +80,9 @@
 #' @param optimmethod Method used in optimization of the likelihood. Current
 #' default is 'simplex'. Alternative is 'subplex' (default of previous
 #' versions)
+#' It can also be a list with settings for multi-start optimization from
+#' starting points chosen by Latin hypercube sampling; see
+#' \code{\link{optimizer}} and \code{\link{optimizer_lhs}}.
 #' @param num_cycles the number of cycles of opimization. If set at Inf, it will
 #' do as many cycles as needed to meet the tolerance set for the target function.
 #' @param methode The method used to solve the master equation, default is
@@ -201,9 +204,10 @@ dd_KI_ML = function(brtsM,
           
           #code up to DDD v1.6: out = optimx2(trparsopt,dd_KI_loglik_choosepar,hess=NULL,method = "Nelder-Mead",hessian = FALSE,control = list(maximize = TRUE,abstol = pars2[8],reltol = pars2[7],trace = 0,starttests = FALSE,kkt = FALSE),trparsfix = trparsfix,idparsopt = idparsopt,idparsfix = idparsfix,idparsnoshift = idparsnoshift,brtsM = brtsM, brtsS = brtsS, pars2 = pars2, missnumspec = missnumspec)
           out = optimizer(optimmethod = optimmethod,optimpars = optimpars,fun = dd_KI_loglik_choosepar,trparsopt = trparsopt,trparsfix = trparsfix,idparsopt = idparsopt,idparsfix = idparsfix,idparsnoshift = idparsnoshift,pars2 = pars2,brtsM = brtsM,brtsS = brtsS,missnumspec = missnumspec, methode = methode, num_cycles = num_cycles)
-          if(out$conv > 0)
+          if(out$conv > 0 || out$conv == -99)
           {
-            cat("Optimization has not converged. Try again with different initial values.\n")
+            # conv = -99: no optimization was run (optimizer_lhs with run_optimizations = FALSE)
+            if(out$conv != -99) cat("Optimization has not converged. Try again with different initial values.\n")
             out2 = data.frame(row.names = "results",lambda_1 = -1, mu_1 = -1, K_1 = -1, lambda_2 = -1, mu_2 = -1, K_2 = -1, t_d = -1, loglik = -1, df = -1, conv = unlist(out$conv))
           } else {
             MLtrpars = as.numeric(unlist(out$par))

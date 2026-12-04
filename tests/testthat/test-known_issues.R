@@ -24,9 +24,11 @@ test_that("rng_respecting_sample works with exactly one non-zero probability (re
 })
 
 test_that("dd_KI_loglik with expm failure does not return a wrong finite value (report A.6)", {
-  skip("Known bug: the try() fallback in dd_loglik_M is rep(0, length(p)) of length 1")
+  # Fixed: when expm::expAtv fails, dd_loglik_M now falls back on the dense matrix
+  # exponential (dd_expAtv) instead of returning a vector of zeros of length 1.
+  skip_on_cran()
   # ddmodel 3, cond 4: the matrix exponential at res = 200 hits expm's mxrej limit. The
-  # value at res = 100 (-100.0267) is the converged one; at res = 200 the fallback gives
+  # value at res = 100 (-100.0267) is the converged one; at res = 200 the fallback gave
   # -100.408.
   brtsM <- c(25.2, 24.6, 24.0, 22.5, 21.7, 20.4, 19.9, 19.7, 18.8, 17.1, 15.8, 11.8, 9.7, 8.9, 5.7, 5.2)
   brtsS <- c(9.6, 8.6, 7.4, 4.9, 2.5)

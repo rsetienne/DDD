@@ -88,7 +88,10 @@ does not converge}
 
 \item{optimmethod}{Method used in optimization of the likelihood. Current
 default is 'simplex'. Alternative is 'subplex' (default of previous
-versions)}
+versions)
+It can also be a list with settings for multi-start optimization from
+starting points chosen by Latin hypercube sampling; see
+\code{\link{optimizer}} and \code{\link{optimizer_lhs}}.}
 
 \item{num_cycles}{the number of cycles of opimization. If set at Inf, it will
 do as many cycles as needed to meet the tolerance set for the target function.}
