@@ -69,10 +69,10 @@ in the phylogeny. One can specify the sum of the missing species in main
 clade and subclade or a vector c(missnumspec_M,missnumspec_S) with missing
 species in main clade and subclade respectively.}
 
-\item{methode}{The method used to solve the master equation, default is
-'analytical' which uses matrix exponentiation; alternatively numerical ODE
-solvers can be used, such as 'odeint::runge_kutta_cash_karp54'. These were used in the
-package before version 3.1.}
+\item{methode}{The method used to solve the master equation: one of the
+solvers of the odeint library, e.g. 'odeint::runge_kutta_cash_karp54' (the
+default), 'analytical' for matrix exponentiation, or any of the solvers of
+the deSolve package, e.g. 'ode45' or 'lsoda' (slower).}
 }
 \value{
 The loglikelihood

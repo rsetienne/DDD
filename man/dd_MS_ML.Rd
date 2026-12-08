@@ -26,7 +26,7 @@ dd_MS_ML(
   changeloglikifnoconv = FALSE,
   optimmethod = "simplex",
   num_cycles = 1,
-  methode = "ode45",
+  methode = "odeint::runge_kutta_cash_karp54",
   correction = FALSE,
   verbose = FALSE
 )
@@ -109,13 +109,19 @@ does not converge}
 
 \item{optimmethod}{Method used in optimization of the likelihood. Current
 default is 'simplex'. Alternative is 'subplex' (default of previous
-versions)}
+versions)
+It can also be a list with settings for multi-start optimization from
+starting points chosen by Latin hypercube sampling; see
+\code{\link{optimizer}} and \code{\link{optimizer_lhs}}.}
 
 \item{num_cycles}{the number of cycles of opimization. If set at Inf, it will
 do as many cycles as needed to meet the tolerance set for the target function.}
 
-\item{methode}{The method used in the ode solver. This can be either 'analytical'
-for explicit matrix exponentation or any of the solvers in the deSolve package.}
+\item{methode}{The method used to solve the master equation: 'analytical'
+for explicit matrix exponentiation, one of the solvers of the odeint library,
+e.g. 'odeint::runge_kutta_cash_karp54' (the default) or
+'odeint::runge_kutta_fehlberg78', or any of the solvers of the deSolve
+package, e.g. 'ode45' or 'lsoda' (slower).}
 
 \item{correction}{Sets whether the correction should be applied (TRUE) or
 not (FALSE)}
@@ -174,8 +180,10 @@ cat("In real applications, use the default or more stringent settins for tol.\n"
 brtsM = 4:10
 brtsS = seq(0.1,3.5,0.7)
 tsplit = 5
+# With ddmodel = 1.3 (the default), speciation stops when the clade has K'
+# species, so the initial value of K' must exceed the 14 species in the data.
 dd_MS_ML(brtsM = brtsM, brtsS = brtsS, tsplit = tsplit, idparsopt = c(1:3,6),
-          initparsopt = c(0.885, 2e-14, 10, 4.001), idparsfix = NULL, parsfix = NULL,
+          initparsopt = c(0.885, 2e-14, 20, 4.001), idparsfix = NULL, parsfix = NULL,
           idparsnoshift = c(4,5), cond = 0, tol = c(3E-1,3E-1,3E-1))
 
 }

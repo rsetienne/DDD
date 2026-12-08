@@ -65,6 +65,9 @@
 #' @param optimmethod Method used in optimization of the likelihood. Current
 #' default is 'simplex'. Alternative is 'subplex' (default of previous
 #' versions)
+#' It can also be a list with settings for multi-start optimization from
+#' starting points chosen by Latin hypercube sampling; see
+#' \code{\link{optimizer}} and \code{\link{optimizer_lhs}}.
 #' @param methode The method used to solve the master equation, default is
 #' 'analytical' which uses matrix exponentiation; alternatively numerical ODE
 #' solvers can be used, such as 'odeint::runge_kutta_cash_karp54'. These were used in the

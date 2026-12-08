@@ -26,10 +26,12 @@ lambdamu = function(n,pars,ddep)
     {
        y = -(log(la/mu)/log(K+n0))^(ddep != 2.2)
        lavec = pmax(zeros,la * (n + n0)^y)
+       lavec[!is.finite(lavec)] = 0 # no species: the rate is irrelevant
     } else if(ddep == 2.3)
     {
        y = -K
        lavec = pmax(zeros,la * (n + n0)^y)
+       lavec[!is.finite(lavec)] = 0 # no species: the rate is irrelevant
     } else if(ddep == 3)
     {
        lavec = la * ones
@@ -62,25 +64,45 @@ dd_loglik_M_aux = function(pars,lx,k,ddep)
 
 changepars = function(pars)
 {
+    # replaces values of rate parameters (the first two parameters, and the
+    # fourth and fifth if present) that cause numerical problems: Inf, 0 and 1
     if(length(pars) <= 3)
     {
        sel = 1:2
     } else {
        sel = c(1:2,4:min(length(pars),5))
     }
-    if(sum(pars[sel] == Inf) > 0)
-    {
-       pars[which(pars[sel] == Inf)] = 1E+10
-    }
-    if(sum(pars[sel] == 0) > 0)
-    {
-       pars[which(pars[sel] == 0)] = 1E-14
-    }
-    if(sum(pars[sel] == 1) > 0)
-    {
-       pars[which(pars[sel] == 1)] = pars[which(pars[sel] == 1)] - 1E-14
-    }
+    # the positions found by which() refer to pars[sel], so they are mapped back
+    # to positions in pars with sel[...]
+    idx = sel[which(pars[sel] == Inf)]
+    pars[idx] = 1E+10
+    idx = sel[which(pars[sel] == 0)]
+    pars[idx] = 1E-14
+    idx = sel[which(pars[sel] == 1)]
+    pars[idx] = pars[idx] - 1E-14
     return(pars)
+}
+
+# Computes exp(tt * MM) %*% p. The Krylov approximation of expm::expAtv is
+# fast, but it can fail (an error in the balancing step, or non-finite values)
+# for some matrices; the dense matrix exponential is then used, which is slower
+# but robust. Matrices that are too large for the dense method give zeros, which
+# results in a loglikelihood of -Inf.
+dd_expAtv = function(MM,p,tt)
+{
+    out = tryCatch(expm::expAtv(A = MM,v = p,t = tt,m.max = 50)[[1]],
+                   error = function(e) NULL)
+    if(is.null(out) || any(!is.finite(out)))
+    {
+        out = rep(0,length(p))
+        if(nrow(MM) <= 1500)
+        {
+            dense = tryCatch(as.numeric(expm::expm(as.matrix(MM) * tt) %*% p),
+                             error = function(e) NULL)
+            if(!is.null(dense) && all(is.finite(dense))) out = dense
+        }
+    }
+    return(out)
 }
 
 dd_loglik_M = function(pars,lx,k,ddep,tt,p)
@@ -88,8 +110,7 @@ dd_loglik_M = function(pars,lx,k,ddep,tt,p)
     pars = changepars(pars)
     MM = dd_loglik_M_aux(pars,lx,k,ddep)
     #p = expoRkit::expv(x = MM,v = p,t = tt,m = 50L)
-    p = try(expm::expAtv(A = MM,v = p,t = tt,m.max = 50)[[1]])
-    if(!is.numeric(p)) p <- rep(0,length(p))
+    p = dd_expAtv(MM,p,tt)
     return(p)
 }
 
@@ -112,7 +133,7 @@ dd_loglik_M_bw = function(pars,lx,k,ddep,tt,p)
     pars = changepars(pars)
     MM = dd_loglik_M_bw_aux(pars,lx,k,ddep)
     #p = expoRkit::expv(x = MM,v = p,t = tt,m = 50L)
-    p = expm::expAtv(A = MM,v = p,t = tt,m.max = 50)[[1]]
+    p = dd_expAtv(MM,p,tt)
     return(p)
 }
 
@@ -135,11 +156,13 @@ lambdamu2 = function(nxt,pars,ddep)
     { 
         x = -(log(laM/muM)/log(KM+n0))^(ddep != 2.2)
         lavec = pmax(matrix(0,lnn,lnn),laM * (nxt + n0)^x)
+        lavec[!is.finite(lavec)] = 0 # no species: the rate is irrelevant
         muvec = muM * matrix(1,lnn,lnn)
     } else if(ddep == 2.3)
     { 
         x = -KM
         lavec = pmax(matrix(0,lnn,lnn),laM * (nxt + n0)^x)
+        lavec[!is.finite(lavec)] = 0 # no species: the rate is irrelevant
         muvec = muM * matrix(1,lnn,lnn)
     } else if(ddep == 3)
     {
@@ -187,7 +210,7 @@ dd_loglik_M2 = function(pars,lx,ddep,tt,p)
     pars = changepars(pars)
     MM = dd_loglik_M2_aux(pars,lx,ddep)
     #p = expoRkit::expv(x = MM,v = p,t = tt,m = 50L)
-    p = expm::expAtv(A = MM,v = p,t = tt,m.max = 50)[[1]]
+    p = dd_expAtv(MM,p,tt)
     return(p)
 }
 
@@ -215,6 +238,8 @@ lambdamu3 = function(n,pars,ddep,kM,kS)
         x = -K
         lavecM = pmax(matrix(0,lnn,lnn),laM * (nxt + n0)^x)
         lavecS = pmax(matrix(0,lnn,lnn),laS * (nxt + n0)^x)
+        lavecM[!is.finite(lavecM)] = 0 # no species: the rate is irrelevant
+        lavecS[!is.finite(lavecS)] = 0
     }     
     return(list(lavecM,muvecM,lavecS,muvecS))
 }
@@ -252,6 +277,6 @@ dd_loglik_M3 = function(pars,lx,ddep,tt,p,kM,kS)
     pars = changepars(pars)
     MM = dd_loglik_M3_aux(pars,lx,ddep,kM,kS)
     #p = expoRkit::expv(x = MM,v = p,t = tt,m = 50L)
-    p = expm::expAtv(A = MM,v = p,t = tt,m.max = 50)[[1]]
+    p = dd_expAtv(MM,p,tt)
     return(p)
 }

@@ -80,10 +80,16 @@
 #' @param optimmethod Method used in optimization of the likelihood. Current
 #' default is 'simplex'. Alternative is 'subplex' (default of previous
 #' versions)
+#' It can also be a list with settings for multi-start optimization from
+#' starting points chosen by Latin hypercube sampling; see
+#' \code{\link{optimizer}} and \code{\link{optimizer_lhs}}.
 #' @param num_cycles the number of cycles of opimization. If set at Inf, it will
 #' do as many cycles as needed to meet the tolerance set for the target function.
-#' @param methode The method used in the ode solver. This can be either 'analytical'
-#' for explicit matrix exponentation or any of the solvers in the deSolve package.
+#' @param methode The method used to solve the master equation: 'analytical'
+#' for explicit matrix exponentiation, one of the solvers of the odeint library,
+#' e.g. 'odeint::runge_kutta_cash_karp54' (the default) or
+#' 'odeint::runge_kutta_fehlberg78', or any of the solvers of the deSolve
+#' package, e.g. 'ode45' or 'lsoda' (slower).
 #' @param correction Sets whether the correction should be applied (TRUE) or
 #' not (FALSE)
 #' @param verbose Sets the amount of output shown on screen: \cr
@@ -124,8 +130,10 @@
 #' brtsM = 4:10
 #' brtsS = seq(0.1,3.5,0.7)
 #' tsplit = 5
+#' # With ddmodel = 1.3 (the default), speciation stops when the clade has K'
+#' # species, so the initial value of K' must exceed the 14 species in the data.
 #' dd_MS_ML(brtsM = brtsM, brtsS = brtsS, tsplit = tsplit, idparsopt = c(1:3,6),
-#'           initparsopt = c(0.885, 2e-14, 10, 4.001), idparsfix = NULL, parsfix = NULL,
+#'           initparsopt = c(0.885, 2e-14, 20, 4.001), idparsfix = NULL, parsfix = NULL,
 #'           idparsnoshift = c(4,5), cond = 0, tol = c(3E-1,3E-1,3E-1))
 #' 
 #' @export dd_MS_ML
@@ -147,7 +155,7 @@ dd_MS_ML = function(brtsM,
     changeloglikifnoconv = FALSE,
     optimmethod = 'simplex',
     num_cycles = 1,
-    methode = 'ode45',
+    methode = 'odeint::runge_kutta_cash_karp54',
     correction = FALSE,
     verbose = FALSE)
 {
@@ -195,9 +203,10 @@ dd_MS_ML = function(brtsM,
           out2 = data.frame(row.names = "results",lambda_M = -1, mu_M = -1, K = -1, lambda_S = -1, mu_S = -1, t_d = -1, loglik = -1, df = -1, conv = -1)
         } else {
           out = optimizer(optimmethod = optimmethod,optimpars = optimpars,fun = dd_MS_loglik_choosepar,trparsopt = trparsopt,trparsfix = trparsfix,idparsopt = idparsopt,idparsfix = idparsfix,idparsnoshift = idparsnoshift,pars2 = pars2,brtsM = brtsM,brtsS = brtsS,missnumspec = missnumspec,methode = methode, num_cycles = num_cycles)
-          if(out$conv > 0)
+          if(out$conv > 0 || out$conv == -99)
           {
-            cat("Optimization has not converged. Try again with different initial values.\n")
+            # conv = -99: no optimization was run (optimizer_lhs with run_optimizations = FALSE)
+            if(out$conv != -99) cat("Optimization has not converged. Try again with different initial values.\n")
             out2 = data.frame(row.names = "results",lambda_1 = -1, mu_1 = -1, K = -1, lambda_2 = -1, mu_2 = -1, t_d = -1, loglik = -1, df = -1, conv = unlist(out$conv))
           } else {
             MLtrpars = as.numeric(unlist(out$par))

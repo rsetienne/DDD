@@ -61,6 +61,9 @@
 #' @param optimmethod Method used in optimization of the likelihood. Current
 #' default is 'simplex'. Alternative is 'subplex' (default of previous
 #' versions)
+#' It can also be a list with settings for multi-start optimization from
+#' starting points chosen by Latin hypercube sampling; see
+#' \code{\link{optimizer}} and \code{\link{optimizer_lhs}}.
 #' @param num_cycles the number of cycles of opimization. If set at Inf, it will
 #' do as many cycles as needed to meet the tolerance set for the target function.
 #' @param methode The method used to solve the master equation under tdmodel =
@@ -162,7 +165,8 @@ bd_ML = function(brts,
   out = optimizer(optimmethod = optimmethod,optimpars = optimpars,fun = bd_loglik_choosepar,trparsopt = trparsopt,idparsopt = idparsopt,trparsfix = trparsfix,idparsfix = idparsfix,pars2 = pars2,brts = brts,missnumspec = missnumspec,methode = methode, num_cycles = num_cycles)
   if(out$conv != 0)
   {
-     cat("Optimization has not converged. Try again with different initial values.\n")
+     # conv = -99: no optimization was run (optimizer_lhs with run_optimizations = FALSE)
+     if(out$conv != -99) cat("Optimization has not converged. Try again with different initial values.\n")
      return(out2)
   }
   MLtrpars = as.numeric(unlist(out$par))

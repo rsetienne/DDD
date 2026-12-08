@@ -34,6 +34,29 @@ parsfixdefault = function(ddmodel,brts,missnumspec,idparsopt)
 #' missing species, as explained in the supplementary material to Etienne et
 #' al. 2012.
 #' 
+#' \code{ddmodel = 2.1} is optimized as \code{ddmodel = 2.3}: the two models
+#' have the same speciation rate \eqn{\lambda_0 N^{-x}}, where
+#' \eqn{x = \log(\lambda_0/\mu_0)/\log(K)} in \code{ddmodel = 2.1} and
+#' \eqn{x} is a parameter in \code{ddmodel = 2.3}. The maximum likelihood of
+#' \code{ddmodel = 2.1} is often found in the limit of \eqn{\mu_0 \to 0} and
+#' \eqn{K \to \infty}, along a ridge in its parameters on which the simplex
+#' method converges very slowly or not at all, whereas the same maximum is a
+#' regular one in the parameters of \code{ddmodel = 2.3}. \code{dd_ML}
+#' therefore optimizes \eqn{x} in place of \eqn{K} and returns
+#' \eqn{K = (\lambda_0/\mu_0)^{1/x}} (\code{Inf} when \eqn{\mu_0 = 0} or
+#' \eqn{x = 0}); the estimate of \eqn{x} is shown in the printed output. A
+#' very large \eqn{K} together with a very small \eqn{\mu_0} means that the
+#' maximum is at \eqn{\mu_0 = 0}; \eqn{K} is then not set to \code{Inf}, as
+#' for other models, because the two together still determine \eqn{x}. The
+#' initial value of \eqn{K} is converted into an initial value
+#' of \eqn{x} and, with Latin hypercube sampling (see \code{optimmethod}), the
+#' range of \eqn{K} into the range of \eqn{x} that contains \eqn{x} for all
+#' combinations of \eqn{\lambda_0}, \eqn{\mu_0} and \eqn{K} within the
+#' ranges; starting points saved with \code{starts_file} are converted back to
+#' \eqn{K}. This is done only when \eqn{K} is optimized and its initial value
+#' is larger than 1 (so that \eqn{x > 0}), with \eqn{\lambda_0 > \mu_0 > 0};
+#' otherwise \code{ddmodel = 2.1} is optimized directly.
+#' 
 #' @param brts A set of branching times of a phylogeny, all positive
 #' @param initparsopt The initial values of the parameters that must be
 #' optimized
@@ -65,7 +88,7 @@ parsfixdefault = function(ddmodel,brts,missnumspec,idparsopt)
 #' \code{ddmodel == 2} : exponential dependence in speciation rate with parameter
 #' K (= diversity where speciation = extinction)\cr
 #' \code{ddmodel == 2.1} : variant of exponential dependence in speciation rate
-#' with offset at infinity\cr
+#' with offset at infinity; optimized as \code{ddmodel == 2.3} (see Details)\cr
 #' \code{ddmodel == 2.2} : 1/n dependence in speciation rate\cr 
 #' \code{ddmodel == 2.3} : exponential dependence in speciation rate with parameter x (=
 #' exponent)\cr
@@ -109,6 +132,9 @@ parsfixdefault = function(ddmodel,brts,missnumspec,idparsopt)
 #' @param optimmethod Method used in optimization of the likelihood. Current
 #' default is 'simplex'. Alternative is 'subplex' (default of previous
 #' versions)
+#' It can also be a list with settings for multi-start optimization from
+#' starting points chosen by Latin hypercube sampling; see
+#' \code{\link{optimizer}} and \code{\link{optimizer_lhs}}.
 #' @param num_cycles the number of cycles of opimization. If set at Inf, it will
 #' do as many cycles as needed to meet the tolerance set for the target function.
 #' @param methode The method used to solve the master equation, default is
@@ -198,11 +224,26 @@ dd_ML = function(
       if(verbose >= 1) cat("You are fixing",fixstr,"\n")
       if(verbose >= 1) cat("Optimizing the likelihood - this may take a while.","\n")
       utils::flush.console()
+      # ddmodel 2.1 is optimized as ddmodel 2.3, i.e. with the exponent
+      # x = log(lambda/mu)/log(K) as parameter instead of K
+      ddmodel_lik = ddmodel
+      optimmethod_user = optimmethod
+      via_23 = dd_ML_use_23(ddmodel = ddmodel,initparsopt = initparsopt,idparsopt = idparsopt,parsfix = parsfix,idparsfix = idparsfix,optimmethod = optimmethod)
+      if(via_23)
+      {
+        ddmodel_lik = 2.3
+        initparsopt = dd_ML_K_to_x(pars = initparsopt,idpars = idparsopt,parsfix = parsfix,idparsfix = idparsfix)
+        if(is.list(optimmethod))
+        {
+          optimmethod = dd_ML_ranges_K_to_x(settings = optimmethod,idparsopt = idparsopt,parsfix = parsfix,idparsfix = idparsfix)
+        }
+        if(verbose >= 1) cat("ddmodel 2.1 is optimized as ddmodel 2.3, with x = log(lambda/mu)/log(K) in place of K, so the trace below shows x.\nThe estimate of x is converted back to K at the end.\n")
+      }
       trparsopt = initparsopt/(1 + initparsopt)
       trparsopt[which(initparsopt == Inf)] = 1
       trparsfix = parsfix/(1 + parsfix)
       trparsfix[which(parsfix == Inf)] = 1
-      pars2 = c(res,ddmodel,cond,btorph,verbose,soc,tol,maxiter,abstolint = tolint[1],reltolint = tolint[2],probs_threshold = probs_threshold)
+      pars2 = c(res,ddmodel_lik,cond,btorph,verbose,soc,tol,maxiter,abstolint = tolint[1],reltolint = tolint[2],probs_threshold = probs_threshold)
       optimpars = c(tol,maxiter,verbose)
       initloglik = dd_loglik_choosepar(trparsopt = trparsopt,trparsfix = trparsfix,idparsopt = idparsopt,idparsfix = idparsfix,pars2 = pars2,brts = brts,missnumspec = missnumspec, methode = methode)
       if(verbose >= 1) cat("The loglikelihood for the initial parameter values is",initloglik,"\n")
@@ -216,9 +257,15 @@ dd_ML = function(
         #code up to DDD v1.6: out = optimx2(trparsopt,dd_loglik_choosepar,hess=NULL,method = "Nelder-Mead",hessian = FALSE,control = list(maximize = TRUE,abstol = pars2[8],reltol = pars2[7],trace = 0,starttests = FALSE,kkt = FALSE),trparsfix = trparsfix,idparsopt = idparsopt,idparsfix = idparsfix,brts = brts, pars2 = pars2,missnumspec = missnumspec)
         #out = dd_simplex(trparsopt,idparsopt,trparsfix,idparsfix,pars2,brts,missnumspec)
         out = optimizer(optimmethod = optimmethod,optimpars = optimpars,fun = dd_loglik_choosepar,trparsopt = trparsopt,trparsfix = trparsfix,idparsopt = idparsopt,idparsfix = idparsfix,pars2 = pars2,brts = brts, missnumspec = missnumspec, methode = methode, num_cycles = num_cycles)
+        if(via_23 && is.list(optimmethod_user) && !is.null(optimmethod_user[['starts_file']]))
+        {
+          # the saved starting points should be usable as initparsopt for ddmodel 2.1
+          dd_ML_starts_file_x_to_K(file = optimmethod_user[['starts_file']],settings_user = optimmethod_user,idparsopt = idparsopt,parsfix = parsfix,idparsfix = idparsfix)
+        }
         if(out$conv != 0)
         {
-          cat("Optimization has not converged. Try again with different initial values.\n")
+          # conv = -99: no optimization was run (optimizer_lhs with run_optimizations = FALSE)
+          if(out$conv != -99) cat("Optimization has not converged. Try again with different initial values.\n")
           out2 = data.frame(lambda = -1,mu = -1,K = -1, loglik = -1, df = -1, conv = unlist(out$conv))
           if(ddmodel == 5) {out2 = data.frame(lambda = -1,mu = -1,K = -1, r = -1, loglik = -1, df = -1, conv = unlist(out$conv))}
         } else {
@@ -228,10 +275,17 @@ dd_ML = function(
           if(ddmodel == 5) {MLpars1 = rep(0,4)}
           MLpars1[idparsopt] = MLpars
           if(length(idparsfix) != 0) { MLpars1[idparsfix] = parsfix }
-          if(MLpars1[3] > 10^7){MLpars1[3] = Inf}
+          if(via_23)
+          {
+            # K is not set to Inf when it is large: with mu close to 0 a very
+            # large K still corresponds to a finite x
+            ML_x = MLpars1[3]
+            MLpars1[3] = dd_x_to_K(la = MLpars1[1],mu = MLpars1[2],x = ML_x)
+          } else if(MLpars1[3] > 10^7){MLpars1[3] = Inf}
           ML = as.numeric(unlist(out$fvalues))
           out2 = data.frame(lambda = MLpars1[1],mu = MLpars1[2],K = MLpars1[3], loglik = ML, df = length(initparsopt), conv = unlist(out$conv))
           s1 = sprintf('Maximum likelihood parameter estimates: lambda: %f, mu: %f, K: %f',MLpars1[1],MLpars1[2],MLpars1[3])
+          if(via_23) { s1 = sprintf('%s (x = log(lambda/mu)/log(K): %f)',s1,ML_x) }
           if(ddmodel == 5)
           {
             s1 = sprintf('%s, r: %f',s1,MLpars1[4])
